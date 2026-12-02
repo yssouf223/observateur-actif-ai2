@@ -1,22 +1,14 @@
 import os
 import json
-import time
-import httpx
-from google import genai
-from google.genai import types
-from google.genai.errors import ServerError, ClientError
-
-# Liste des modèles à essayer dans l'ordre (du plus récent au plus ancien)
-MODELES = [
-    "gemini-3.8-flash",
-    "gemini-3.6-flash",
-    "gemini-3.5-flash",
-    "gemini-2.5-flash",
-]
+from openai import OpenAI
 
 def generer_script(sujet):
-    """Génère un script en essayant plusieurs modèles Gemini avec gestion des erreurs."""
-    client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+    """Génère un script captivant pour un Short via Groq."""
+    # Initialisation du client Groq (compatible OpenAI)
+    client = OpenAI(
+        base_url="https://api.groq.com/openai/v1",
+        api_key=os.environ.get("GROQ_API_KEY")
+    )
 
     prompt = f"""Tu es un scénariste pour une chaîne YouTube de mystères et d'histoires insolites africaines nommée "Observateur Actif".
 Écris un script de 50 secondes maximum sur le sujet suivant : "{sujet}".
@@ -30,48 +22,23 @@ Fournis la réponse UNIQUEMENT sous la forme d'un objet JSON valide, avec la str
 }}
 """
 
-    derniere_erreur = None
+    print("🤖 Génération du script short via Groq (openai/gpt-oss-120b)...")
+    response = client.chat.completions.create(
+        model="openai/gpt-oss-120b",
+        messages=[{"role": "user", "content": prompt}],
+        response_format={"type": "json_object"},
+        temperature=0.7
+    )
 
-    for modele in MODELES:
-        for attempt in range(3):  # 3 tentatives par modèle
-            try:
-                print(f"🤖 Essai avec le modèle : {modele} (Tentative {attempt + 1}/3)")
-                response = client.models.generate_content(
-                    model=modele,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(response_mime_type="application/json"),
-                )
-                print(f"✅ Script généré avec succès via {modele} !")
-                return json.loads(response.text)
+    raw_text = response.choices[0].message.content.strip()
 
-            except ClientError as e:
-                # Erreur 404 : modèle non trouvé, on passe immédiatement au suivant
-                if "404" in str(e) or "NOT_FOUND" in str(e):
-                    print(f"⚠️ Le modèle {modele} n'est pas disponible. On passe au suivant.")
-                    derniere_erreur = e
-                    break  # On sort de la boucle des tentatives pour ce modèle
+    # Nettoyage de sécurité si le modèle ajoute des backticks
+    if raw_text.startswith("```json"):
+        raw_text = raw_text[7:]
+    if raw_text.startswith("```"):
+        raw_text = raw_text[3:]
+    if raw_text.endswith("```"):
+        raw_text = raw_text[:-3]
+    raw_text = raw_text.strip()
 
-                # Autres erreurs client (ex: 429 quota) : on attend un peu
-                print(f"⚠️ Erreur client avec {modele} : {e}")
-                derniere_erreur = e
-                if attempt < 2:
-                    time.sleep(20)
-
-            except (ServerError, httpx.RemoteProtocolError, httpx.TimeoutException) as e:
-                # Erreur serveur ou réseau : on attend et on réessaie
-                print(f"⚠️ Problème réseau/serveur avec {modele} (Tentative {attempt + 1}/3). Attente de 20s...")
-                derniere_erreur = e
-                if attempt < 2:
-                    time.sleep(20)
-
-            except Exception as e:
-                print(f"❌ Erreur inattendue avec {modele} : {e}")
-                derniere_erreur = e
-                break
-
-        # Si on arrive ici, c'est que toutes les tentatives pour ce modèle ont échoué
-        print(f"❌ Échec complet pour le modèle {modele}. Passage au modèle suivant...")
-
-    # Si aucun modèle n'a fonctionné
-    print("❌ Aucun modèle Gemini n'a pu générer le script après toutes les tentatives.")
-    raise derniere_erreur
+    return json.loads(raw_text)
