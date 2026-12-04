@@ -1,48 +1,54 @@
-import os
-import subprocess
-from pathlib import Path
+import edge_tts
+import random
 
-# Voix masculine française
-PIPER_VOICE = "fr_FR-tom-medium"
+# ==============================================================================
+# 🎙️ PROFILS DE VOIX MASCULINES (FR & MULTILINGUE UNIQUEMENT)
+# ==============================================================================
+# L'agent choisit au hasard parmi ces profils pour varier le rendu.
+# Tous utilisent uniquement Henri ou Remy, avec des réglages différents.
 
-def generer_voix(texte, chemin_sortie="output/voix.mp3"):
-    """Génère un fichier audio avec Piper TTS (voix masculine, gratuite et illimitée)."""
+PROFILS_VOIX = [
+    {
+        "nom": "Henri - Le classique posé",
+        "voix": "fr-FR-HenriNeural",
+        "rate": "-5%",
+        "pitch": "-2Hz"
+    },
+    {
+        "nom": "Henri - Le narrateur grave",
+        "voix": "fr-FR-HenriNeural",
+        "rate": "-10%", 
+        "pitch": "-4Hz"  
+    },
+    {
+        "nom": "Remy - L'investigateur",
+        "voix": "fr-FR-RemyMultilingualNeural",
+        "rate": "-5%",
+        "pitch": "-2Hz"
+    },
+    {
+        "nom": "Remy - Le conteur mystérieux",
+        "voix": "fr-FR-RemyMultilingualNeural",
+        "rate": "-12%", 
+        "pitch": "-3Hz"
+    }
+]
+
+async def generer_voix(texte, chemin_sortie="output/voix.mp3"):
+    """Choisit un profil de voix au hasard et génère l'audio."""
     
-    # 1. Créer le dossier pour les modèles de voix si nécessaire
-    model_dir = Path.home() / ".local/share/piper-voices"
-    model_dir.mkdir(parents=True, exist_ok=True)
+    # 🎲 L'agent fait son choix parmi les profils disponibles
+    profil = random.choice(PROFILS_VOIX)
     
-    model_path = model_dir / f"{PIPER_VOICE}.onnx"
-    config_path = model_dir / f"{PIPER_VOICE}.onnx.json"
+    print(f"🎙️ L'agent a sélectionné le profil : {profil['nom']}")
     
-    # 2. Télécharger le modèle et sa configuration s'ils n'existent pas encore
-    if not model_path.exists() or not config_path.exists():
-        print(f"📥 Téléchargement du modèle de voix {PIPER_VOICE}...")
-        
-        # URL du modèle
-        model_url = f"https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/tom/medium/{PIPER_VOICE}.onnx"
-        # URL de la configuration
-        config_url = f"https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/tom/medium/{PIPER_VOICE}.onnx.json"
-        
-        subprocess.run(["wget", "-O", str(model_path), model_url], check=True)
-        subprocess.run(["wget", "-O", str(config_path), config_url], check=True)
-        print("✅ Modèle et configuration téléchargés.")
-    
-    # 3. Générer l'audio avec Piper
-    # La commande utilise --output_file (ou -f) pour spécifier le fichier de sortie.
-    print(f"🎙️ Génération de la voix avec Piper ({PIPER_VOICE})...")
-    
-    # On passe le texte via stdin pour éviter les problèmes de caractères spéciaux
-    process = subprocess.run(
-        ["piper", "--model", str(model_path), "--output_file", chemin_sortie],
-        input=texte.encode("utf-8"),
-        capture_output=True,
-        check=True
+    # Génération de l'audio avec les réglages du profil
+    communicate = edge_tts.Communicate(
+        texte, 
+        voice=profil["voix"],
+        rate=profil["rate"],
+        pitch=profil["pitch"]
     )
     
-    if process.returncode == 0:
-        print(f"✅ Voix off générée : {chemin_sortie}")
-    else:
-        print(f"❌ Erreur Piper : {process.stderr.decode()}")
-        
+    await communicate.save(chemin_sortie)
     return chemin_sortie
